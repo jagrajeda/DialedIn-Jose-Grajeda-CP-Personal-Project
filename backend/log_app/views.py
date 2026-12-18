@@ -1,0 +1,168 @@
+# Adding this now for my gemini API for the brew diagnostic - this lets me read environment variables like GEMINI_API_KEY from my .env file without hardcoding secrets
+import os
+# this lets my Djnago server send HTTP requests (like POST) to external APIs such as Gemini
+import requests
+# DRF decorators that turn a plain Python function into an API view and lets me lock it to logged-in users
+from rest_framework.decorators import api_view, permission_classes
+# from django.shortcuts import render
+from rest_framework import status
+# same as in other view, locks down every view so only a logged-in user with a valid token can hit them
+from rest_framework.permissions import IsAuthenticated
+# DRF's Response converts Python dicts/lists into JSON automatically
+from rest_framework.response import Response
+# Base class I inherit from so I can write explicit get(), post(), put(), delete() methods
+from rest_framework.views import APIView
+
+# Imports my Coffee model so I can verify a user actually owns the bag they're logging a shot for
+from coffee_app.models import Coffee
+# My own BrewLog model and serializer from this same log_app folder
+from .models import BrewLog
+from .serializers import BrewLogSerializer
+
+
+class BrewLogListCreateView(APIView):
+    # Only logged-In users can view their brew logs or log a new shot
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Filters strictly by request.user so I only get my own brew logs, newest first
+        logs = BrewLog.objects.filter(user=request.user).order_by('-created_at')
+        # Optional query param (?coffee=1) so I can filter logs down to one specific coffee bag later
+        coffee_id = request.query_params.get('coffee')
+        if coffee_id:
+            logs = logs.filter(coffee_id=coffee_id)
+        # many=True tells DRF I'm serializing a list of objects, not just one
+        serializer = BrewLogSerializer(logs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        # Feeds the incoming JSON from Postman/React into my serializer for validation
+        serializer = BrewLogSerializer(data=request.data)
+        if serializer.is_valid():
+            # Grab the coffee id the serializer validated and make sure it belongs to the logged-in user
+            coffee = serializer.validated_data.get('coffee')
+            if coffee.user != request.user:
+                return Response(
+                    {'error': 'You can only log brews for your own coffee bags'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            # Attaches the logged-in user automatically since I kept 'user' out of the serializer fields
+            serializer.save(user=request.user)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        # Sends back exact field errors with a 400 if something required is missing or invalid
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class BrewLogDetailView(APIView):
+    # Same auth lock here so nobody can view, edit, or delete someone else's brew log
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self, pk, user):
+        # Helper method so I don't repeat the same lookup/404 try-except in get, put, and delete
+        try:
+            # Checks both the log's id (pk) AND that it belongs to the logged-in user
+            return BrewLog.objects.get(pk=pk, user=user)
+        except BrewLog.DoesNotExist:
+            return None
+
+    def get(self, request, pk):
+        log = self.get_object(pk, request.user)
+        if not log:
+            return Response({'error': 'Brew log not found'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(BrewLogSerializer(log).data, status=status.HTTP_200_OK)
+
+    def put(self, request, pk):
+        log = self.get_object(pk, request.user)
+        if not log:
+            return Response({'error': 'Brew log not found'}, status=status.HTTP_404_NOT_FOUND)
+        # partial=True lets me update just one field (like rating or notes) without resending the whole shot
+        serializer = BrewLogSerializer(log, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        log = self.get_object(pk, request.user)
+        if not log:
+            return Response({'error': 'Brew log not found'}, status=status.HTTP_404_NOT_FOUND)
+        log.delete()
+        # 204 No Content is the standard REST response when a delete succeeds
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+# this calls the Gemini API serverside to diagnose a specific brew shot using its logged metrics
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def diagnose_brew_log(request, pk):
+    # Only allow the owner of the brew log to request a diagnosis
+    try:
+        log = BrewLog.objects.select_related('coffee').get(pk=pk, user=request.user)
+    except BrewLog.DoesNotExist:
+        return Response({'error': 'Brew log not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    # pull my API key from the server environment .never exposed to the frontend!
+    api_key = os.getenv('GEMINI_API_KEY')
+    if not api_key:
+        return Response({'error': 'GEMINI_API_KEY is not configured on the server.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # adding this alculate the brew ratio (yield / dose) so Gemini doesn't have to guess or do mental math - also because not having this threw a bug
+    ratio = round(float(log.yield_grams) / float(log.dose_grams), 2) if log.dose_grams else 'N/A'
+
+    # to build a focused prompt from the shot parameters and tasting notes - 
+    prompt = (
+        # f"You are an expert specialty coffee barista. Diagnose this brew shot in 2-3 concise, actionable sentences.\n"
+        # f"Coffee: {log.coffee.roaster} - {log.coffee.name} ({log.coffee.roast_level} roast)\n"
+        # f"Method: {log.brew_method}\n"
+        # f"Dose: {log.dose_grams}g | Yield: {log.yield_grams}g | Time: {log.brew_time_seconds or 'N/A'}s\n"
+        # f"Grind setting: {log.grind_setting or 'N/A'} | Water temp: {log.water_temp_c or 'N/A'}°C\n"
+        # f"Rating: {log.rating or 'N/A'}/5\n"
+        # f"Tasting/dial-in notes: {log.notes or 'None provided'}"
+        f"You are an expert specialty coffee barista and extraction nerd (think methodical, evidence-driven dial-in like James Hoffmann and Lance Hedrick). "
+        f"Diagnose this brew in 2-3 concise, actionable sentences. Recommend changing only the 1-2 highest-impact variables next (e.g., grind, ratio, temp, or contact time) based on extraction physics and roast behavior. Return plain text only with no markdown or asterisks.\n"
+        f"Coffee: {log.coffee.roaster} - {log.coffee.name} ({log.coffee.roast_level} roast)\n"
+        f"Method: {log.brew_method}\n"
+        f"Dose: {log.dose_grams}g | Yield: {log.yield_grams}g (Ratio 1:{ratio}) | Time: {log.brew_time_seconds or 'N/A'}s\n"
+        f"Grind setting: {log.grind_setting or 'N/A'} | Water temp: {log.water_temp_c or 'N/A'}°C\n"
+        f"Rating: {log.rating or 'N/A'}/5\n"
+        f"Tasting/dial-in notes: {log.notes or 'None provided'}"
+    )
+
+    # url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent" -this was causing issues 
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent"
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}]
+    }
+
+    # try:
+    #     res = requests.post(url, headers=headers, json=payload, timeout=15)
+    #     res.raise_for_status()
+    #     data = res.json()
+    #     diagnosis_text = data['candidates'][0]['content']['parts'][0]['text'].strip()
+    # except requests.RequestException as e:
+    #     return Response({'error': f'Gemini API request failed: {str(e)}'}, status=status.HTTP_502_BAD_GATEWAY)
+    # except (KeyError, IndexError):
+    #     return Response({'error': 'Unexpected response format from Gemini API.'}, status=status.HTTP_502_BAD_GATEWAY)
+    try:
+        res = requests.post(url, headers=headers, json=payload, timeout=15)
+        if not res.ok:
+            return Response(
+                {'error': f'Gemini API returned {res.status_code}: {res.text}'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        data = res.json()
+        diagnosis_text = data['candidates'][0]['content']['parts'][0]['text'].strip()
+    except requests.RequestException as e:
+        return Response({'error': f'Gemini API request failed: {str(e)}'}, status=status.HTTP_502_BAD_GATEWAY)
+    except (KeyError, IndexError):
+        return Response({'error': 'Unexpected response format from Gemini API.'}, status=status.HTTP_502_BAD_GATEWAY)
+
+    # Save the diagnosis right on the BrewLog row so I don't have to re-query it every reload
+    log.ai_diagnosis = diagnosis_text
+    log.save()
+
+    return Response(BrewLogSerializer(log).data, status=status.HTTP_200_OK)
+# Create your views here.

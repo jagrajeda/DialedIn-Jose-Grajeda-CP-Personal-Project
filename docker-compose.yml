@@ -1,0 +1,45 @@
+services:
+  # PostgreSQL 16 database container
+  db:
+    image: postgres:16-alpine
+    # Injects POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD from your root .env
+    env_file:
+      - .env
+    # Persists database data on your Mac even if you stop or rebuild containers
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Pings Postgres every 5s so the backend container waits until Postgres is actually ready
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis 7 in-memory cache container
+  redis:
+    image: redis:7-alpine
+
+  # Django backend container built from backend/Dockerfile
+  backend:
+    build: ./backend
+    # Gives Django access to SECRET_KEY, DB credentials, REDIS_URL, and GEMINI_API_KEY
+    env_file:
+      - .env
+    # Maps port 8000 on your Mac to port 8000 inside the Django container
+    ports:
+      - "8000:8000"
+    # Syncs your local backend/ folder into /app so code edits reload live without rebuilding
+    volumes:
+      - ./backend:/app
+    # Guarantees Postgres passes its healthcheck and Redis starts before Django boots
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # Overrides Dockerfile's Gunicorn CMD for local dev so Django auto-reloads on file save
+    command: python manage.py runserver 0.0.0.0:8000
+
+# Declares the named Docker volume used by the db service above
+volumes:
+  postgres_data:

@@ -1,0 +1,16 @@
+# Environment & Secrets
+.env
+*.pem
+
+# Python / Django
+venv/
+__pycache__/
+*.py[cod]
+db.sqlite3
+
+# Node / React
+node_modules/
+frontend/dist/
+
+# macOS / Editor
+.DS_Store
