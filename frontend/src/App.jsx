@@ -126,6 +126,7 @@
 import { useEffect, useState } from 'react';
 // My axios helper from Step 27 that points to http://localhost:8000/api/ and attaches my token
 import api from './api';
+import WeatherBanner from "./WeatherBanner";
 
 function App() {
   // Tracks which brew log ID is currently waiting on Gemini so I can disable/update that button
@@ -351,6 +352,7 @@ function App() {
       <h1>DialedIn (Barebones Test UI)</h1>
       <button onClick={handleLogout}>Logout</button>
       {message && <p>{message}</p>}
+      <WeatherBanner />
 
       <hr />
 
