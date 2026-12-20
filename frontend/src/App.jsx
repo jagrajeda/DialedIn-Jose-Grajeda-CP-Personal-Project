@@ -180,6 +180,11 @@ function App() {
   const [presetType, setPresetType] = useState('');
   const [presetAccessories, setPresetAccessories] = useState('');
   const [presetDetails, setPresetDetails] = useState('');
+  
+  // Form fields for updating the logged-in user's account credentials on My Profile
+  const [accountUsername, setAccountUsername] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
 
   // Fetches both my coffee roast bags and my brew logs whenever I have a token
   const fetchData = async () => {
@@ -192,6 +197,10 @@ function App() {
       setDiscoverLogs(discoverRes.data);
       const presetRes = await api.get('logs/equipment/');
       setEquipmentPresets(presetRes.data);
+      const profileRes = await api.get('users/profile/');
+      setAccountUsername(profileRes.data.username || '');
+      setAccountEmail(profileRes.data.email || '');
+      setUsername(profileRes.data.username || '');
       // Automatically picks the first coffee bag in the dropdown if none is selected yet
       if (coffeeRes.data.length > 0 && !selectedCoffeeId) {
         setSelectedCoffeeId(coffeeRes.data[0].id);
@@ -335,6 +344,32 @@ function App() {
       fetchData();
     } catch (err) {
       setMessage('Failed to delete equipment preset');
+    }
+  };
+
+  // this sends updated account credentials (username, email, optional password) to PUT /api/users/profile/
+  const handleUpdateAccount = async (e) => {
+    e.preventDefault();
+    setMessage('');
+    try {
+      const payload = {
+        username: accountUsername,
+        email: accountEmail,
+      };
+      // this so it only includes password if the user typed something, leaving it blank keeps their current password
+      if (accountPassword) {
+        payload.password = accountPassword;
+      }
+      const res = await api.put('users/profile/', payload);
+      // to sync the updated username in both React state and localStorage so refreshes show the new name
+      const updatedUsername = res.data.username;
+      setUsername(updatedUsername);
+      localStorage.setItem('username', updatedUsername);
+      // clears the password input after saving for security/clean UX
+      setAccountPassword('');
+      setMessage('Account updated!');
+    } catch (err) {
+      setMessage(JSON.stringify(err.response?.data || 'Failed to update account'));
     }
   };
 
@@ -686,6 +721,52 @@ function App() {
         <section>
           <h2>My Profile</h2>
           <p>Logged in as: {username || 'Current user'}</p>
+
+          {/* Account Info card so users can update their own login credentials (username, email, password) */}
+          <div
+            style={{
+              backgroundColor: '#f0f0f0',
+              color: '#111',
+              padding: '16px',
+              borderRadius: '12px',
+              maxWidth: '420px',
+              marginTop: '12px',
+            }}
+          >
+            <h3 style={{ marginTop: 0 }}>Account Info</h3>
+            <form onSubmit={handleUpdateAccount} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <label>
+                <strong>Username:</strong>
+                <input
+                  type="text"
+                  value={accountUsername}
+                  onChange={(e) => setAccountUsername(e.target.value)}
+                  required
+                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
+                />
+              </label>
+              <label>
+                <strong>Email:</strong>
+                <input
+                  type="email"
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
+                />
+              </label>
+              <label>
+                <strong>New Password (optional):</strong>
+                <input
+                  type="password"
+                  placeholder="Leave blank to keep current password"
+                  value={accountPassword}
+                  onChange={(e) => setAccountPassword(e.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
+                />
+              </label>
+              <button type="submit">Update Account</button>
+            </form>
+          </div>
 
           <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', flexWrap: 'wrap', marginTop: '16px' }}>
             {/* Left column Saved equipment cards */}
