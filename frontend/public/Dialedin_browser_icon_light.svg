@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="DialedIn">
+  
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="#FAFAF9" stroke="#E7E5E4" stroke-width="2" />
+  
+  
+  <ellipse cx="20" cy="34" rx="5" ry="18" fill="none" stroke="#B45309" stroke-width="4" />
+  <path d="M 20 16 C 36 16, 48 22, 48 34 C 48 46, 36 52, 20 52" fill="none" stroke="#B45309" stroke-width="4" stroke-linecap="round" />
+  
+  
+  <path d="M 28 50 C 28 59, 41 59, 41 47" fill="none" stroke="#B45309" stroke-width="3.5" stroke-linecap="round" />
+  
+  
+  <g transform="translate(51, 18) rotate(-25)">
+    <ellipse cx="0" cy="0" rx="4.5" ry="6.5" fill="#B45309" />
+    <path d="M 0 -5.5 C -1.5 -2, 1.5 2, 0 5.5" fill="none" stroke="#FAFAF9" stroke-width="1.5" stroke-linecap="round" />
+  </g>
+</svg>
