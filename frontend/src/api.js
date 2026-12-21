@@ -1,9 +1,9 @@
 // ok so thi brings in axios so I can make HTTP requests (GET, POST, PUT, DELETE) to my Django backend
 import axios from 'axios';
 
-// Creates one shared axios setup pointing to my local Django API
+// Edited so it uses VITE_API_URL if set, otherwise /api/ in production (Nginx proxies it to Gunicorn) and http://localhost:8000/api/ when running Vite locally
 const api = axios.create({
-  baseURL: 'http://localhost:8000/api/',
+  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api/' : 'http://localhost:8000/api/'),
 });
 
 // Before any request goes out, this is to check if I have a saved token in localStorage and attach it
