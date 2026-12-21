@@ -11,7 +11,7 @@ function getHumidityTip(humidity) {
   return "Balanced ambient humidity—standard grind retention and flow expected.";
 }
 
-export default function WeatherBanner() {
+export default function WeatherBanner({ tempUnit = "F" }) {
   const [weather, setWeather] = useState(null);
   const [error, setError] = useState("");
 
@@ -26,7 +26,7 @@ export default function WeatherBanner() {
           `https://api.open-meteo.com/v1/forecast` +
           `?latitude=${lat}&longitude=${lon}` +
           `&current=temperature_2m,relative_humidity_2m` +
-          `&temperature_unit=fahrenheit`;
+          `&temperature_unit=celsius`;
 
         const res = await fetch(url);
         if (!res.ok) {
@@ -35,7 +35,7 @@ export default function WeatherBanner() {
         const data = await res.json();
 
         setWeather({
-          tempF: Math.round(data.current.temperature_2m),
+          tempC: data.current.temperature_2m,
           humidity: Math.round(data.current.relative_humidity_2m),
           usingFallback,
         });
@@ -64,9 +64,14 @@ export default function WeatherBanner() {
     return <p>Checking local brew-day weather...</p>;
   }
 
+  const displayTemp =
+    tempUnit === "F"
+      ? `${Math.round((weather.tempC * 9) / 5 + 32)}°F`
+      : `${Math.round(weather.tempC)}°C`;
+
   return (
     <div style={{ border: "1px solid #555", padding: "8px 12px", margin: "12px 0" }}>
-      <strong>Open-Meteo:</strong> {weather.tempF}°F · {weather.humidity}% Humidity —{" "}
+      <strong>Open-Meteo:</strong> {displayTemp} · {weather.humidity}% Humidity —{" "}
       {getHumidityTip(weather.humidity)}
       {weather.usingFallback ? " (default location)" : ""}
     </div>

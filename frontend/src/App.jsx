@@ -124,7 +124,7 @@
 
 // Starting off with the standard React hooks for storing data in state and running code when the page loads
 import { useEffect, useState } from 'react';
-// My axios helper from Step 27 that points to http://localhost:8000/api/ and attaches my token
+// My axios helper from Step 27 that points to http://localhost:8000/api/ and attaches my token - and I deleted my steps guide so that 27 now makes no sense
 import api from './api';
 import WeatherBanner from "./WeatherBanner";
 
@@ -136,6 +136,33 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem('token') || '');
   // Lets me toggle the auth form between logging in and registering a new account
   const [isRegister, setIsRegister] = useState(false);
+
+  // almost forgot to add my temp unit state so that I can have users toggle between farenheit or celsius
+  const [tempUnit, setTempUnit] = useState(localStorage.getItem('tempUnit') || 'C'); // 'C' | 'F'
+
+  const toggleTempUnit = () => {
+    const nextUnit = tempUnit === 'C' ? 'F' : 'C';
+    // this to convert any value currently typed in the Water Temp input box so it stays accurate
+    if (waterTemp !== '') {
+      const val = Number(waterTemp);
+      if (!Number.isNaN(val)) {
+        const converted =
+          nextUnit === 'F' ? (val * 9) / 5 + 32 : ((val - 32) * 5) / 9;
+        setWaterTemp(converted.toFixed(1));
+      }
+    }
+    setTempUnit(nextUnit);
+    localStorage.setItem('tempUnit', nextUnit);
+  };
+
+  const formatTemp = (tempC) => {
+    if (tempC === null || tempC === undefined || tempC === '') return '';
+    const c = Number(tempC);
+    if (Number.isNaN(c)) return '';
+    return tempUnit === 'F'
+      ? `${((c * 9) / 5 + 32).toFixed(1)}°F`
+      : `${c.toFixed(1)}°C`;
+  };
 
   // Form fields for logging in or registering - chcanged my useState to local storage to reflect actual user and not reacts default "Current User"
   const [username, setUsername] = useState(localStorage.getItem('username') || '');
@@ -290,7 +317,7 @@ function App() {
         yield_grams: Number(yieldGrams),
         brew_time_seconds: brewTime ? Number(brewTime) : null,
         grind_setting: grindSetting,
-        water_temp_c: waterTemp ? Number(waterTemp) : null,
+        water_temp_c: waterTemp ? Number(tempUnit === 'F' ? (((Number(waterTemp) - 32) * 5) / 9).toFixed(1) : Number(waterTemp).toFixed(1)) : null,
         rating: rating ? Number(rating) : null,
         notes,
         is_public: isPublic,
@@ -458,11 +485,12 @@ function App() {
           <button type="button" onClick={() => setActiveTab('mycoffees')}>My Coffees</button>
           <button type="button" onClick={() => setActiveTab('discover')}>Discover</button>
           <button type="button" onClick={() => setActiveTab('myprofile')}>Profile</button>
+          <button type="button" onClick={toggleTempUnit}>Units: °{tempUnit}</button>
           <button type="button" onClick={handleLogout}>Logout</button>
         </nav>
       </header>
       {message && <p>{message}</p>}
-      <WeatherBanner />
+      <WeatherBanner tempUnit={tempUnit} />
 
       <hr />
 
@@ -624,7 +652,7 @@ function App() {
         <input
           type="number"
           step="0.1"
-          placeholder="Water Temp (°C)"
+          placeholder={`Water Temp (°${tempUnit})`}
           value={waterTemp}
           onChange={(e) => setWaterTemp(e.target.value)}
         />
@@ -669,7 +697,7 @@ function App() {
             ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
             {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
             {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
-            {log.water_temp_c ? ` | Temp: ${log.water_temp_c}°C` : ''}
+            {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
             {log.rating ? ` | Rating: ${log.rating}/5` : ''}
             {log.notes ? ` | Notes: ${log.notes}` : ''}
             {log.equipment ? ` | Gear: ${log.equipment}` : ''}
@@ -707,7 +735,7 @@ function App() {
             ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
             {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
             {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
-            {log.water_temp_c ? ` | Temp: ${log.water_temp_c}°C` : ''}
+            {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
             {log.rating ? ` | Rating: ${log.rating}/5` : ''}
             {log.notes ? ` | Notes: ${log.notes}` : ''}
             {log.equipment ? ` | Gear: ${log.equipment}` : ''}
@@ -787,7 +815,9 @@ function App() {
                       }}
                     >
                       <div><strong>(Brew Method) {preset.brew_method}:</strong></div>
-                      <div><strong>(Equip Type):</strong> {preset.equipment_type}</div>
+                      {preset.equipment_type && (
+                        <div><strong>(Equip Type):</strong> {preset.equipment_type}</div>
+                      )}
                       {preset.accessories && (
                         <div><strong>Accs:</strong> {preset.accessories}</div>
                       )}
@@ -857,6 +887,9 @@ function App() {
                     onChange={(e) => setPresetType(e.target.value)}
                     style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
                   />
+                  <small style={{ display: 'block', marginTop: '2px', opacity: 0.85 }}>
+                    Optional for universal methods (Moka Pot, Instant); recommended for Espresso & Pour-Over.
+                  </small>
                 </label>
                 <label>
                   <strong>Brew Accessories:</strong>
