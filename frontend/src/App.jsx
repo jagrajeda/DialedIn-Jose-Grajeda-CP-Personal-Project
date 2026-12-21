@@ -202,6 +202,9 @@ function App() {
   const [selectedPresetId, setSelectedPresetId] = useState('');
   const [editingPresetId, setEditingPresetId] = useState(null);
 
+  // added to help user edit saved brew log if they make a mistake like mixing up F and C temps
+  const [editingLogId, setEditingLogId] = useState(null);
+
   // Form fields for the "ADd Brew Equipment" card on My Profile
   const [presetMethod, setPresetMethod] = useState('');
   const [presetType, setPresetType] = useState('');
@@ -267,14 +270,23 @@ function App() {
     }
   };
 
-  // Clears the saved token and wipes local state on logout
+  // Clears the saved token and wipes local state on logout - for reals this time - 
   const handleLogout = () => {
     localStorage.removeItem('username');
     localStorage.removeItem('token');
     setToken('');
+    setUsername('');
+    setEmail('');
+    setPassword('');
     setCoffees([]);
     setLogs([]);
+    setDiscoverLogs([]);
+    setEquipmentPresets([]);
     setSelectedCoffeeId('');
+    setSelectedPresetId('');
+    setAccountUsername('');
+    setAccountEmail('');
+    setAccountPassword('');
     setMessage('Logged out.');
   };
 
@@ -310,20 +322,36 @@ function App() {
     e.preventDefault();
     setMessage('');
     try {
-      await api.post('logs/', {
+      const payload = {
         coffee: Number(selectedCoffeeId),
         brew_method: brewMethod,
         dose_grams: Number(doseGrams),
         yield_grams: Number(yieldGrams),
         brew_time_seconds: brewTime ? Number(brewTime) : null,
         grind_setting: grindSetting,
-        water_temp_c: waterTemp ? Number(tempUnit === 'F' ? (((Number(waterTemp) - 32) * 5) / 9).toFixed(1) : Number(waterTemp).toFixed(1)) : null,
+        water_temp_c: waterTemp
+          ? Number(
+              tempUnit === 'F'
+                ? (((Number(waterTemp) - 32) * 5) / 9).toFixed(1)
+                : Number(waterTemp).toFixed(1)
+            )
+          : null,
         rating: rating ? Number(rating) : null,
         notes,
         is_public: isPublic,
-        equipment, // added for equipment stretch goal
+        equipment,
         equipment_preset: selectedPresetId ? Number(selectedPresetId) : null,
-      });
+      };
+
+      if (editingLogId) {
+        await api.patch(`logs/${editingLogId}/`, payload);
+        setMessage('Brew log updated!');
+      } else {
+        await api.post('logs/', payload);
+        setMessage('Brew log saved!');
+      }
+
+      setEditingLogId(null);
       // Clears the shot fields and refreshes the list
       setDoseGrams('');
       setYieldGrams('');
@@ -332,7 +360,6 @@ function App() {
       setWaterTemp('');
       setRating('');
       setNotes('');
-      setMessage('Brew log saved!');
       fetchData();
     } catch (err) {
       setMessage(JSON.stringify(err.response?.data || 'Failed to save brew log'));
@@ -684,7 +711,24 @@ function App() {
           />
           Share on Discover feed
         </label>
-        <button type="submit">Save Brew Log</button>
+        <button type="submit">{editingLogId ? 'Update Brew Log' : 'Save Brew Log'}</button>
+        {editingLogId && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingLogId(null);
+              setDoseGrams('');
+              setYieldGrams('');
+              setBrewTime('');
+              setGrindSetting('');
+              setWaterTemp('');
+              setRating('');
+              setNotes('');
+            }}
+          >
+            Cancel
+          </button>
+        )}
       </form>
 
       <h3>My Brew Logs ({logs.length})</h3>
@@ -707,6 +751,34 @@ function App() {
            disabled={diagnosingId === log.id}
          >
            {diagnosingId === log.id ? 'Diagnosing...' : 'Diagnose Brew'}
+         </button>
+         {' '}
+         <button
+           type="button"
+           onClick={() => {
+             setEditingLogId(log.id);
+             setSelectedCoffeeId(log.coffee);
+             setSelectedPresetId(log.equipment_preset ? String(log.equipment_preset) : '');
+             setBrewMethod(log.brew_method || '');
+             setDoseGrams(log.dose_grams ?? '');
+             setYieldGrams(log.yield_grams ?? '');
+             setBrewTime(log.brew_time_seconds ?? '');
+             setGrindSetting(log.grind_setting || '');
+             setWaterTemp(
+               log.water_temp_c !== null && log.water_temp_c !== undefined
+                 ? tempUnit === 'F'
+                   ? ((Number(log.water_temp_c) * 9) / 5 + 32).toFixed(1)
+                   : String(log.water_temp_c)
+                 : ''
+             );
+             setRating(log.rating ?? '');
+             setNotes(log.notes || '');
+             setIsPublic(Boolean(log.is_public));
+             setEquipment(log.equipment || '');
+             window.scrollTo({ top: 0, behavior: 'smooth' });
+           }}
+         >
+           Edit
          </button>
          {' '}
          <button onClick={() => handleDeleteLog(log.id)}>Delete</button>
