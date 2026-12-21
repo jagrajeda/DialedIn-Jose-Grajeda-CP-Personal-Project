@@ -12,7 +12,7 @@ class EquipmentPreset(models.Model):
     # The brewing category this setup belongs to (Espresso, AeroPress, French Press, Moka Pot, Pour Over, etc.)
     brew_method = models.CharField(max_length=100)
     # The specific brewer/setup name (such as, "HiBrew H10A - 58mm Portafilter" or "Breville Bambino - 54mm Portafilter")
-    equipment_type = models.CharField(max_length=255)
+    equipment_type = models.CharField(max_length=255, blank=True, default='')
     # optional TextField so I never hit a 255-char wall listing baskets, puck screens, filters, or WDT tools etc.
     accessories = models.TextField(blank=True, default='')
     # Standing workflow quirks for this gear such as, 10s pre-infusion, paper + steel filter) so Gemini doesn't give generic advice
@@ -22,7 +22,7 @@ class EquipmentPreset(models.Model):
 
     def __str__(self):
         # so it shows a clean readable label in Django admin, shell output, and anywhere I inspect a preset
-        return f"{self.brew_method} - {self.equipment_type}"
+        return f"{self.brew_method} - {self.equipment_type}" if self.equipment_type else self.brew_method
     
 class BrewLog(models.Model):
     # Links each log to the user who created it, deletes their logs if their account is deleted
