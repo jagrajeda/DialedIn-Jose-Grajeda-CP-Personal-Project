@@ -88,10 +88,51 @@ class ProfileView(APIView):
         return Response(UserSerializer(request.user).data, status=status.HTTP_200_OK)
 
     def put(self, request):
-        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        user = request.user
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+
+        # to handle the built-in User account fields like username, email, password so users can update their own login credentials from My Profile without a separate endpoint
+        new_username = request.data.get('username')
+        if new_username is not None:
+            new_username = new_username.strip()
+            if not new_username:
+                return Response(
+                    {'error': 'Username cannot be empty'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # so it only checks uniqueness if they actually changed it, otherwise saving unchanged fields 400s
+            if new_username != user.username and User.objects.filter(username=new_username).exists():
+                return Response(
+                    {'error': 'That username is already taken'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.username = new_username
+
+        new_email = request.data.get('email')
+        if new_email is not None:
+            new_email = new_email.strip()
+            if new_email and new_email != user.email and User.objects.filter(email=new_email).exists():
+                return Response(
+                    {'error': 'That email is already in use'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.email = new_email
+
+        new_password = request.data.get('password')
+        if new_password:
+            if len(new_password) < 8:
+                return Response(
+                    {'error': 'Password must be at least 8 characters'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # set_password hashes it properly allegedly so leaving the DRF Token intact keeps the user logged in
+            user.set_password(new_password)
+
+        user.save()
+
         # partial=True lets the user update just one field (e.g. grinder) without resending everything
         serializer = UserProfileSerializer(profile, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
-            return Response(UserSerializer(request.user).data, status=status.HTTP_200_OK)
+            return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

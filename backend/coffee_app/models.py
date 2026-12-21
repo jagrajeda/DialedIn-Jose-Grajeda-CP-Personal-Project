@@ -9,6 +9,17 @@ class Coffee(models.Model):
     roaster = models.CharField(max_length=120)
     name = models.CharField(max_length=120)
     origin = models.CharField(max_length=120, blank=True, default='')
+    # Dropdown so users can pick Single Origin or Blend (separate from `origin` above, which is where the beans are grown)
+    ORIGIN_CHOICES = [
+        ('Single Origin', 'Single Origin'),
+        ('Blend', 'Blend'),
+    ]
+    origin_type = models.CharField(
+        max_length=20,
+        choices=ORIGIN_CHOICES,
+        blank=True,  # optional so my older coffees like Vertigo don't break on migrate
+        default='',
+    )
     roast_level = models.CharField(max_length=50, blank=True, default='')
     tasting_notes = models.TextField(blank=True, default='') # Optional tasting notes from the bag label (e.g., chocolate, berry, citrus)
     roast_date = models.DateField(null=True, blank=True) # DateField with null=True/blank=True so I can skip it if the bag doesn't list a roast date

@@ -16,8 +16,8 @@ from rest_framework.views import APIView
 # Imports my Coffee model so I can verify a user actually owns the bag they're logging a shot for
 from coffee_app.models import Coffee
 # My own BrewLog model and serializer from this same log_app folder
-from .models import BrewLog
-from .serializers import BrewLogSerializer
+from .models import BrewLog, EquipmentPreset
+from .serializers import BrewLogSerializer, EquipmentPresetSerializer
 
 
 class BrewLogListCreateView(APIView):
@@ -110,25 +110,30 @@ def diagnose_brew_log(request, pk):
 
     # to build a focused prompt from the shot parameters and tasting notes - 
     prompt = (
-        # f"You are an expert specialty coffee barista. Diagnose this brew shot in 2-3 concise, actionable sentences.\n"
-        # f"Coffee: {log.coffee.roaster} - {log.coffee.name} ({log.coffee.roast_level} roast)\n"
-        # f"Method: {log.brew_method}\n"
-        # f"Dose: {log.dose_grams}g | Yield: {log.yield_grams}g | Time: {log.brew_time_seconds or 'N/A'}s\n"
-        # f"Grind setting: {log.grind_setting or 'N/A'} | Water temp: {log.water_temp_c or 'N/A'}°C\n"
-        # f"Rating: {log.rating or 'N/A'}/5\n"
-        # f"Tasting/dial-in notes: {log.notes or 'None provided'}"
-        f"You are an expert specialty coffee barista and extraction nerd (think methodical, evidence-driven dial-in like James Hoffmann and Lance Hedrick). "
-        f"Diagnose this brew in 2-3 concise, actionable sentences. Recommend changing only the 1-2 highest-impact variables next (e.g., grind, ratio, temp, or contact time) based on extraction physics and roast behavior. Return plain text only with no markdown or asterisks.\n"
+        "You are an expert specialty coffee barista and extraction nerd (think methodical, evidence-driven dial-in like James Hoffmann and Lance Hedrick). "
+        "Diagnose this brew in 2-3 concise, actionable sentences using extraction physics appropriate to the specific brew method and equipment listed.\n"
+        "Rules:\n"
+        "1. Taste overrides numbers: Always treat the user's tasting notes and rating as ground truth. "
+        "Do NOT diagnose under- or over-extraction solely from time, dose, or ratio if they report balance and sweetness without sourness, bitterness, or astringency.\n"
+        "2. Use the physics of the listed method & gear: Tailor your advice strictly to the Brew Method, Equipment/Prep, and any notes provided "
+        "(e.g., evaluate basket size/headspace/pre-infusion only for espresso; bloom/pour structure for pour-over; steep time/agitation/filter type for AeroPress or French Press; "
+        "ratio/heat/boil control for Moka Pot, percolator, or boiler/cowboy coffee). Never apply espresso benchmarks to non-espresso brews.\n"
+        "3. Match tweaks to the rating: If the user rates a brew 4/5 or 5/5 and enjoys it, suggest small, optional refinements (or holding parameters steady) "
+        "instead of disruptive changes. Recommend only the 1-2 highest-impact variables next.\n"
+        "4. Never assume unstated hardware: If Equipment/Prep is missing, do NOT tell the user to change dose/basket size as if you know their hardware capacity—frame any dose or gear suggestion conditionally (e.g., 'if your basket allows...') or stick to universal variables like grind size, ratio, or contact time.\n\n"
         f"Coffee: {log.coffee.roaster} - {log.coffee.name} ({log.coffee.roast_level} roast)\n"
         f"Method: {log.brew_method}\n"
-        f"Dose: {log.dose_grams}g | Yield: {log.yield_grams}g (Ratio 1:{ratio}) | Time: {log.brew_time_seconds or 'N/A'}s\n"
+        f"Dose: {log.dose_grams}g | Yield/Water: {log.yield_grams}g (Ratio 1:{ratio}) | Time: {log.brew_time_seconds or 'N/A'}s\n"
         f"Grind setting: {log.grind_setting or 'N/A'} | Water temp: {log.water_temp_c or 'N/A'}°C\n"
         f"Rating: {log.rating or 'N/A'}/5\n"
+        f"Equipment / Prep: {log.equipment or 'Not specified'}\n"
         f"Tasting/dial-in notes: {log.notes or 'None provided'}"
     )
 
     # url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent" -this was causing issues 
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent"
+    # url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent" - this then started causing issues
+    # url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" - then this acted up
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key,
@@ -147,7 +152,7 @@ def diagnose_brew_log(request, pk):
     # except (KeyError, IndexError):
     #     return Response({'error': 'Unexpected response format from Gemini API.'}, status=status.HTTP_502_BAD_GATEWAY)
     try:
-        res = requests.post(url, headers=headers, json=payload, timeout=15)
+        res = requests.post(url, headers=headers, json=payload, timeout=45)
         if not res.ok:
             return Response(
                 {'error': f'Gemini API returned {res.status_code}: {res.text}'},
@@ -165,4 +170,49 @@ def diagnose_brew_log(request, pk):
     log.save()
 
     return Response(BrewLogSerializer(log).data, status=status.HTTP_200_OK)
+
+class PublicBrewLogListView(APIView):
+    # this erturns only brew logs users opted to share on the Discover feed, by newest first
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        logs = BrewLog.objects.filter(is_public=True).order_by('-created_at')
+        serializer = BrewLogSerializer(logs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def equipment_list_create(request):
+    if request.method == 'GET':
+        # Only return the logged-in user's own saved gear setups
+        presets = EquipmentPreset.objects.filter(user=request.user).order_by('-created_at')
+        serializer = EquipmentPresetSerializer(presets, many=True)
+        return Response(serializer.data)
+
+    if request.method == 'POST':
+        serializer = EquipmentPresetSerializer(data=request.data)
+        if serializer.is_valid():
+            # Automatically attach the logged-in user so nobody can spoof another user's profile
+            serializer.save(user=request.user)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def equipment_delete(request, pk):
+    try:
+        preset = EquipmentPreset.objects.get(pk=pk, user=request.user)
+    except EquipmentPreset.DoesNotExist:
+        return Response({'error': 'Equipment preset not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'DELETE':
+        preset.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    serializer = EquipmentPresetSerializer(preset, data=request.data, partial=True)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)    
 # Create your views here.
