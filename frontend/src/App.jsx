@@ -130,6 +130,25 @@ import WeatherBanner from "./WeatherBanner";
 import UnitConverterModal from "./UnitConverterModal";
 import "./App.css";
 
+// Turns an axios error into plain text for the UI: prefers the API's `error` / `detail`, then
+// flattens DRF field errors ({"dose_grams": ["..."]}) into readable lines, then the fallback.
+const apiErrorMessage = (err, fallback) => {
+  const data = err.response?.data;
+  if (typeof data === 'string' && data.length < 200 && !data.trim().startsWith('<')) return data;
+  const direct = data?.error || data?.detail;
+  if (direct) return direct;
+  if (data && typeof data === 'object') {
+    const lines = Object.entries(data)
+      .map(([field, msgs]) => {
+        const text = Array.isArray(msgs) ? msgs.join(' ') : typeof msgs === 'string' ? msgs : '';
+        return text ? `${field.replace(/_/g, ' ')}: ${text}` : '';
+      })
+      .filter(Boolean);
+    if (lines.length) return lines.join(' ');
+  }
+  return fallback;
+};
+
 // Textarea that grows with its content. CSS `field-sizing: content` does the work where supported;
 // otherwise this resizes the height to fit whenever the value changes (typing, pasting, or form reset).
 const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
@@ -289,7 +308,12 @@ function App() {
       setToken(newToken);
       setMessage(isRegister ? 'Registered and logged in!' : 'Logged in!');
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Auth failed'));
+      setMessage(
+        apiErrorMessage(
+          err,
+          isRegister ? 'Could not create account. Please try again.' : 'Invalid username or password'
+        )
+      );
     }
   };
 
@@ -338,7 +362,7 @@ function App() {
       setMessage('Coffee roast added!');
       fetchData();
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Failed to add coffee'));
+      setMessage(apiErrorMessage(err, 'Failed to add coffee'));
     }
   };
 
@@ -387,7 +411,7 @@ function App() {
       setNotes('');
       fetchData();
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Failed to save brew log'));
+      setMessage(apiErrorMessage(err, 'Failed to save brew log'));
     }
   };
 
@@ -413,7 +437,7 @@ function App() {
       setPresetDetails('');
       fetchData();
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Failed to save equipment preset'));
+      setMessage(apiErrorMessage(err, 'Failed to save equipment preset'));
     }
   };
 
@@ -450,7 +474,7 @@ function App() {
       setIsEditingAccount(false);
       setMessage('Account updated!');
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Failed to update account'));
+      setMessage(apiErrorMessage(err, 'Failed to update account'));
     }
   };
 
@@ -483,7 +507,7 @@ function App() {
       // Refresh the list so the saved ai_diagnosis shows up right under the shot
       fetchData();
     } catch (err) {
-      setMessage(JSON.stringify(err.response?.data || 'Diagnosis failed'));
+      setMessage(apiErrorMessage(err, 'Diagnosis failed'));
     } finally {
       setDiagnosingId(null);
     }
