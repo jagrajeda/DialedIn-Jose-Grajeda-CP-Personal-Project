@@ -123,10 +123,27 @@
 // I know Linus had mentioned to just delete this in projects like this but I'm still nervous bout simply removing things
 
 // Starting off with the standard React hooks for storing data in state and running code when the page loads
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 // My axios helper from Step 27 that points to http://localhost:8000/api/ and attaches my token - and I deleted my steps guide so that 27 now makes no sense
 import api from './api';
 import WeatherBanner from "./WeatherBanner";
+import UnitConverterModal from "./UnitConverterModal";
+import "./App.css";
+
+// Textarea that grows with its content. CSS `field-sizing: content` does the work where supported;
+// otherwise this resizes the height to fit whenever the value changes (typing, pasting, or form reset).
+const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
+
+function AutoTextarea({ value, ...props }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || supportsFieldSizing) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return <textarea ref={ref} value={value} {...props} />;
+}
 
 function App() {
   const [activeTab, setActiveTab] = useState('mybrews'); // 'mybrews' | 'mycoffees' | 'discover' | 'myprofile'
@@ -215,6 +232,11 @@ function App() {
   const [accountUsername, setAccountUsername] = useState('');
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
+  // Which volume-to-grams converter is open: 'dose' | 'yield' | null
+  const [converterMode, setConverterMode] = useState(null);
+  // Account Info bar is compact by default; the inline edit form only opens on "Edit Account"
+  const [isEditingAccount, setIsEditingAccount] = useState(false);
+  const [savedAccountEmail, setSavedAccountEmail] = useState('');
 
   // Fetches both my coffee roast bags and my brew logs whenever I have a token
   const fetchData = async () => {
@@ -230,6 +252,7 @@ function App() {
       const profileRes = await api.get('users/profile/');
       setAccountUsername(profileRes.data.username || '');
       setAccountEmail(profileRes.data.email || '');
+      setSavedAccountEmail(profileRes.data.email || '');
       setUsername(profileRes.data.username || '');
       // Automatically picks the first coffee bag in the dropdown if none is selected yet
       if (coffeeRes.data.length > 0 && !selectedCoffeeId) {
@@ -287,6 +310,8 @@ function App() {
     setAccountUsername('');
     setAccountEmail('');
     setAccountPassword('');
+    setSavedAccountEmail('');
+    setIsEditingAccount(false);
     setMessage('Logged out.');
   };
 
@@ -421,10 +446,20 @@ function App() {
       localStorage.setItem('username', updatedUsername);
       // clears the password input after saving for security/clean UX
       setAccountPassword('');
+      setSavedAccountEmail(accountEmail);
+      setIsEditingAccount(false);
       setMessage('Account updated!');
     } catch (err) {
       setMessage(JSON.stringify(err.response?.data || 'Failed to update account'));
     }
+  };
+
+  // Closes the Account Info edit form and discards any unsaved edits
+  const handleCancelAccountEdit = () => {
+    setAccountUsername(username);
+    setAccountEmail(savedAccountEmail);
+    setAccountPassword('');
+    setIsEditingAccount(false);
   };
 
   // Deletes a single brew log by id
@@ -454,556 +489,693 @@ function App() {
     }
   };
 
-  // If I'm not logged in yet, show just the plain login/register form
+  // Wordmark swaps automatically with the OS light/dark preference
+  const wordmark = (
+    <picture>
+      <source srcSet="/Dialedin_wordmark_icon_dark.svg" media="(prefers-color-scheme: dark)" />
+      <img className="wordmark" src="/Dialedin_wordmark_icon_light.svg" alt="DialedIn — Tune Your Cup" />
+    </picture>
+  );
+
+  // Shared one-line summary used by both My Brew Logs and the Discover feed
+  const renderLogSummary = (log) => (
+    <>
+      ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
+      {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
+      {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
+      {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
+      {log.rating ? ` | Rating: ${log.rating}/5` : ''}
+      {log.notes ? ` | Notes: ${log.notes}` : ''}
+      {log.equipment ? ` | Gear: ${log.equipment}` : ''}
+    </>
+  );
+
+  // If I'm not logged in yet, show the branded login/register card
   if (!token) {
     return (
-      <div>
-        <h1>DialedIn (Barebones Test UI)</h1>
-        {message && <p>{message}</p>}
-
-        <h2>{isRegister ? 'Register' : 'Login'}</h2>
-        <form onSubmit={handleAuth}>
-          <div>
-            <input
-              type="text"
-              placeholder="Username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-            />
+      <main className="auth-page">
+        <section className="auth-card" aria-labelledby="auth-heading">
+          {wordmark}
+          <p className="tagline">Tune Your Cup</p>
+          <div role="status" aria-live="polite">
+            {message && <p className="message">{message}</p>}
           </div>
-          {isRegister && (
-            <div>
+
+          <h1 id="auth-heading">{isRegister ? 'Register' : 'Login'}</h1>
+          <form onSubmit={handleAuth}>
+            <div className="field">
+              <label htmlFor="auth-username">Username</label>
               <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="auth-username"
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 required
               />
             </div>
-          )}
-          <div>
-            <input
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <button type="submit">{isRegister ? 'Register' : 'Login'}</button>
-        </form>
+            {isRegister && (
+              <div className="field">
+                <label htmlFor="auth-email">Email</label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="auth-password">Password</label>
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit">{isRegister ? 'Register' : 'Login'}</button>
+          </form>
 
-        <button onClick={() => setIsRegister(!isRegister)}>
-          {isRegister ? 'Already have an account? Login' : 'Need an account? Register'}
-        </button>
-      </div>
+          <button type="button" className="btn-link" onClick={() => setIsRegister(!isRegister)}>
+            {isRegister ? 'Already have an account? Login' : 'Need an account? Register'}
+          </button>
+        </section>
+      </main>
     );
   }
 
-  // My main logged-in view with plain HTML forms and lists
+  const tabs = [
+    ['mybrews', 'My Brews'],
+    ['mycoffees', 'My Coffees'],
+    ['discover', 'Discover'],
+    ['myprofile', 'My Profile'],
+  ];
+
+  const resetLogForm = () => {
+    setEditingLogId(null);
+    setDoseGrams('');
+    setYieldGrams('');
+    setBrewTime('');
+    setGrindSetting('');
+    setWaterTemp('');
+    setRating('');
+    setNotes('');
+  };
+
+  // My main logged-in view
   return (
-    <div>
-      <header>
-        <nav style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '12px' }}>
-          <strong>DialedIn</strong>
-          <button type="button" onClick={() => setActiveTab('mybrews')}>My Brews</button>
-          <button type="button" onClick={() => setActiveTab('mycoffees')}>My Coffees</button>
-          <button type="button" onClick={() => setActiveTab('discover')}>Discover</button>
-          <button type="button" onClick={() => setActiveTab('myprofile')}>Profile</button>
-          <button type="button" onClick={toggleTempUnit}>Units: °{tempUnit}</button>
+    <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <header className="app-header">
+        <nav className="app-nav" aria-label="Main">
+          {wordmark}
+          <ul className="nav-tabs">
+            {tabs.map(([key, label]) => (
+              <li key={key}>
+                <button
+                  type="button"
+                  aria-current={activeTab === key ? 'page' : undefined}
+                  onClick={() => setActiveTab(key)}
+                >
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={toggleTempUnit} aria-label={`Temperature units: °${tempUnit}. Switch units.`}>
+            Units: °{tempUnit}
+          </button>
           <button type="button" onClick={handleLogout}>Logout</button>
         </nav>
       </header>
-      {message && <p>{message}</p>}
-      <WeatherBanner tempUnit={tempUnit} />
 
-      <hr />
+      <main id="main-content" className="app-main">
+        <div role="status" aria-live="polite">
+          {message && <p className="message">{message}</p>}
+        </div>
+        <WeatherBanner tempUnit={tempUnit} />
 
-{activeTab === 'mycoffees' && ( // added after barebones testing to ensure active tab shows
-  <>
-      <h2>Add a Coffee Roast</h2>
-      <form onSubmit={handleAddCoffee}>
-        <input
-          type="text"
-          placeholder="Roaster"
-          value={roaster}
-          onChange={(e) => setRoaster(e.target.value)}
-          required
-        />
-        <input
-          type="text"
-          placeholder="Coffee Name"
-          value={coffeeName}
-          onChange={(e) => setCoffeeName(e.target.value)}
-          required
-        />
-        <select
-          value={originType}
-          onChange={(e) => setOriginType(e.target.value)}
-        >
-          <option value="">Type (Single Origin / Blend)</option>
-          <option value="Single Origin">Single Origin</option>
-          <option value="Blend">Blend</option>
-        </select>
-        <input
-          type="text"
-          placeholder="Origin (e.g. Guatemala, Colombia, Honduras)"
-          value={origin}
-          onChange={(e) => setOrigin(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder="Roast Level"
-          value={roastLevel}
-          onChange={(e) => setRoastLevel(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder="Tasting Notes"
-          value={tastingNotes}
-          onChange={(e) => setTastingNotes(e.target.value)}
-        />
-        <button type="submit">Add Coffee</button>
-      </form>
-
-      <h3>My Coffee Roasts ({coffees.length})</h3>
-      <ul>
-        {coffees.map((c) => (
-          <li key={c.id}>
-            <strong>{c.roaster}</strong> — {c.name} ({c.roast_level})
-            {c.origin_type && ` | ${c.origin_type}`}
-            {c.origin && ` | Origin: ${c.origin}`}
-            {c.tasting_notes && ` | Notes: ${c.tasting_notes}`}
-          </li>
-        ))}
-      </ul>
-      </>
-)}
-
-      <hr />
-
-{activeTab === 'mybrews' && ( // added after barebones testing to ensure active tab shows
-  <>
-      <h2>Log a Brew Shot</h2>
-      <p>
-        Record your brew stats and tasting notes to track what works—and what didn't.
-        Then click <strong>Diagnose Brew</strong> on any saved log below for personalized
-        dial-in tweaks.
-      </p>
-      {coffees.length === 0 && (
-        <p>
-          <strong>No coffees saved yet!</strong> Add a coffee or roast in{' '}
-          <button type="button" onClick={() => setActiveTab('mycoffees')}>
-            My Coffees
-          </button>{' '}
-          first, then come back here to log your brew.
-        </p>
-      )}
-      <form onSubmit={handleAddLog}>
-        <select
-          value={selectedCoffeeId}
-          onChange={(e) => setSelectedCoffeeId(e.target.value)}
-          required
-        >
-          <option value="" disabled>
-            Select a saved coffee / roast
-          </option>
-          {coffees.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.roaster} - {c.name}
-            </option>
-          ))}
-        </select>
- <select
-          value={selectedPresetId}
-          onChange={(e) => {
-            const id = e.target.value;
-            setSelectedPresetId(id);
-            const preset = equipmentPresets.find((p) => String(p.id) === id);
-            if (preset) {
-              setBrewMethod(preset.brew_method);
-              const snapshotParts = [
-                preset.equipment_type,
-                preset.accessories ? `Accs: ${preset.accessories}` : '',
-                preset.details ? `Details: ${preset.details}` : '',
-              ].filter(Boolean);
-              setEquipment(snapshotParts.join(' | '));
-            } else {
-              setBrewMethod('');
-              setEquipment('');
-            }
-          }}
-          required={equipmentPresets.length > 0}
-        >
-          <option value="">
-            {equipmentPresets.length === 0
-              ? 'No equipment saved — add one on Profile'
-              : 'Select saved equipment setup'}
-          </option>
-          {equipmentPresets.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.brew_method}{preset.equipment_type ? ` — ${preset.equipment_type}` : ''}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          step="0.1"
-          placeholder="Dose (g)"
-          value={doseGrams}
-          onChange={(e) => setDoseGrams(e.target.value)}
-          required
-        />
-        <input
-          type="number"
-          step="0.1"
-          placeholder="Yield (g)"
-          value={yieldGrams}
-          onChange={(e) => setYieldGrams(e.target.value)}
-          required
-        />
-        <input
-          type="number"
-          placeholder="Time (s)"
-          value={brewTime}
-          onChange={(e) => setBrewTime(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder="Grind Setting"
-          value={grindSetting}
-          onChange={(e) => setGrindSetting(e.target.value)}
-        />
-        <input
-          type="number"
-          step="0.1"
-          placeholder={`Water Temp (°${tempUnit})`}
-          value={waterTemp}
-          onChange={(e) => setWaterTemp(e.target.value)}
-        />
-        <input
-          type="number"
-          min="1"
-          max="5"
-          placeholder="Rating (1-5)"
-          value={rating}
-          onChange={(e) => setRating(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder="Tasting / Dial-in Notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-        <input
-          type="text"
-          placeholder="Equipment / Prep (e.g. HiBrew H10A, 22g basket, puck screen)"
-          value={equipment}
-          onChange={(e) => setEquipment(e.target.value)}
-        />
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <input
-            type="checkbox"
-            checked={isPublic}
-            onChange={(e) => setIsPublic(e.target.checked)}
-          />
-          Share on Discover feed
-        </label>
-        <button type="submit">{editingLogId ? 'Update Brew Log' : 'Save Brew Log'}</button>
-        {editingLogId && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditingLogId(null);
-              setDoseGrams('');
-              setYieldGrams('');
-              setBrewTime('');
-              setGrindSetting('');
-              setWaterTemp('');
-              setRating('');
-              setNotes('');
-            }}
-          >
-            Cancel
-          </button>
-        )}
-      </form>
-
-      <h3>My Brew Logs ({logs.length})</h3>
-      <ul>
-        {logs.map((log) => (
-          <li key={log.id}>
-            <strong>
-              {log.coffee_roaster} - {log.coffee_name}
-            </strong>{' '}
-            ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
-            {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
-            {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
-            {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
-            {log.rating ? ` | Rating: ${log.rating}/5` : ''}
-            {log.notes ? ` | Notes: ${log.notes}` : ''}
-            {log.equipment ? ` | Gear: ${log.equipment}` : ''}
-            {' '}
-         <button
-           onClick={() => handleDiagnoseLog(log.id)}
-           disabled={diagnosingId === log.id}
-         >
-           {diagnosingId === log.id ? 'Diagnosing...' : 'Diagnose Brew'}
-         </button>
-         {' '}
-         <button
-           type="button"
-           onClick={() => {
-             setEditingLogId(log.id);
-             setSelectedCoffeeId(log.coffee);
-             setSelectedPresetId(log.equipment_preset ? String(log.equipment_preset) : '');
-             setBrewMethod(log.brew_method || '');
-             setDoseGrams(log.dose_grams ?? '');
-             setYieldGrams(log.yield_grams ?? '');
-             setBrewTime(log.brew_time_seconds ?? '');
-             setGrindSetting(log.grind_setting || '');
-             setWaterTemp(
-               log.water_temp_c !== null && log.water_temp_c !== undefined
-                 ? tempUnit === 'F'
-                   ? ((Number(log.water_temp_c) * 9) / 5 + 32).toFixed(1)
-                   : String(log.water_temp_c)
-                 : ''
-             );
-             setRating(log.rating ?? '');
-             setNotes(log.notes || '');
-             setIsPublic(Boolean(log.is_public));
-             setEquipment(log.equipment || '');
-             window.scrollTo({ top: 0, behavior: 'smooth' });
-           }}
-         >
-           Edit
-         </button>
-         {' '}
-         <button onClick={() => handleDeleteLog(log.id)}>Delete</button>
-         {log.ai_diagnosis && (
-           <p>
-             <strong>Barista Diagnosis:</strong> {log.ai_diagnosis}
-           </p>
-         )}
-          </li>
-        ))}
-   </ul>
-    </>
-  )}
-
-    {/* placeholder don't forget to come back and edit this!!! */}
-    {activeTab === 'discover' && (
-  <section>
-    <h2>Community Discovery Feed</h2>
-    {discoverLogs.length === 0 ? (
-      <p>No public brews yet. Check "Share on Discover feed" when logging a shot!</p>
-    ) : (
-      <ul>
-        {discoverLogs.map((log) => (
-          <li key={log.id}>
-            <strong>@{log.username} - {log.coffee_roaster} — {log.coffee_name}</strong>{' '}
-            ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
-            {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
-            {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
-            {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
-            {log.rating ? ` | Rating: ${log.rating}/5` : ''}
-            {log.notes ? ` | Notes: ${log.notes}` : ''}
-            {log.equipment ? ` | Gear: ${log.equipment}` : ''}
-          </li>
-        ))}
-      </ul>
-    )}
-  </section>
-)}
-{activeTab === 'myprofile' && (
-        <section>
-          <h2>My Profile</h2>
-          <p>Logged in as: {username || 'Current user'}</p>
-
-          {/* Account Info card so users can update their own login credentials (username, email, password) */}
-          <div
-            style={{
-              backgroundColor: '#f0f0f0',
-              color: '#111',
-              padding: '16px',
-              borderRadius: '12px',
-              maxWidth: '420px',
-              marginTop: '12px',
-            }}
-          >
-            <h3 style={{ marginTop: 0 }}>Account Info</h3>
-            <form onSubmit={handleUpdateAccount} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <label>
-                <strong>Username:</strong>
-                <input
-                  type="text"
-                  value={accountUsername}
-                  onChange={(e) => setAccountUsername(e.target.value)}
-                  required
-                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
+        {activeTab === 'mycoffees' && ( // added after barebones testing to ensure active tab shows
+          <section aria-labelledby="coffee-heading">
+            <h2 id="coffee-heading">Add a Coffee Roast</h2>
+            <form onSubmit={handleAddCoffee} className="card coffee-form">
+              <div className="form-row cols-2">
+                <div className="field">
+                  <label htmlFor="coffee-roaster">Roaster</label>
+                  <input
+                    id="coffee-roaster"
+                    type="text"
+                    value={roaster}
+                    onChange={(e) => setRoaster(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="coffee-name">Coffee Name</label>
+                  <input
+                    id="coffee-name"
+                    type="text"
+                    value={coffeeName}
+                    onChange={(e) => setCoffeeName(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="form-row cols-3">
+                <div className="field">
+                  <label htmlFor="coffee-origin-type">Type</label>
+                  <select
+                    id="coffee-origin-type"
+                    value={originType}
+                    onChange={(e) => setOriginType(e.target.value)}
+                  >
+                    <option value="">Type (Single Origin / Blend)</option>
+                    <option value="Single Origin">Single Origin</option>
+                    <option value="Blend">Blend</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="coffee-origin">Origin</label>
+                  <input
+                    id="coffee-origin"
+                    type="text"
+                    placeholder="e.g. Guatemala, Colombia, Honduras"
+                    value={origin}
+                    onChange={(e) => setOrigin(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="coffee-roast-level">Roast Level</label>
+                  <input
+                    id="coffee-roast-level"
+                    type="text"
+                    value={roastLevel}
+                    onChange={(e) => setRoastLevel(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="coffee-tasting-notes">Tasting Notes</label>
+                <AutoTextarea
+                  id="coffee-tasting-notes"
+                  rows={2}
+                  value={tastingNotes}
+                  onChange={(e) => setTastingNotes(e.target.value)}
                 />
-              </label>
-              <label>
-                <strong>Email:</strong>
-                <input
-                  type="email"
-                  value={accountEmail}
-                  onChange={(e) => setAccountEmail(e.target.value)}
-                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                />
-              </label>
-              <label>
-                <strong>New Password (optional):</strong>
-                <input
-                  type="password"
-                  placeholder="Leave blank to keep current password"
-                  value={accountPassword}
-                  onChange={(e) => setAccountPassword(e.target.value)}
-                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                />
-              </label>
-              <button type="submit">Update Account</button>
+              </div>
+              <div className="button-row">
+                <button type="submit">Add Coffee</button>
+              </div>
             </form>
-          </div>
 
-          <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', flexWrap: 'wrap', marginTop: '16px' }}>
-            {/* Left column Saved equipment cards */}
-            <div style={{ flex: '1 1 320px' }}>
-              <h3>My Equipment ({equipmentPresets.length})</h3>
-              {equipmentPresets.length === 0 ? (
-                <p>No equipment saved yet. Add your first setup on the right!</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <h3>My Coffee Roasts ({coffees.length})</h3>
+            <ul className="card-list">
+              {coffees.map((c) => (
+                <li key={c.id}>
+                  <span className="log-title">{c.roaster}</span> — {c.name} ({c.roast_level})
+                  <span className="log-meta">
+                    {c.origin_type && ` | ${c.origin_type}`}
+                    {c.origin && ` | Origin: ${c.origin}`}
+                    {c.tasting_notes && ` | Notes: ${c.tasting_notes}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {activeTab === 'mybrews' && ( // added after barebones testing to ensure active tab shows
+          <section aria-labelledby="brew-heading">
+            <h2 id="brew-heading">Log a Brew</h2>
+            <p className="hint">
+              Record your brew stats and tasting notes to track what works—and what didn't.
+              Then click <strong>Diagnose Brew</strong> on any saved log below for personalized
+              dial-in tweaks.
+            </p>
+            {coffees.length === 0 && (
+              <p className="message">
+                <strong>No coffees saved yet!</strong> Add a coffee or roast in{' '}
+                <button type="button" className="btn-link" onClick={() => setActiveTab('mycoffees')}>
+                  My Coffees
+                </button>{' '}
+                first, then come back here to log your brew.
+              </p>
+            )}
+            <form onSubmit={handleAddLog} className="card form-grid">
+              <div className="field">
+                <label htmlFor="log-coffee">Coffee / Roast</label>
+                <select
+                  id="log-coffee"
+                  value={selectedCoffeeId}
+                  onChange={(e) => setSelectedCoffeeId(e.target.value)}
+                  required
+                >
+                  <option value="" disabled>
+                    Select a saved coffee / roast
+                  </option>
+                  {coffees.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.roaster} - {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="log-preset">Equipment Setup</label>
+                <select
+                  id="log-preset"
+                  value={selectedPresetId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedPresetId(id);
+                    const preset = equipmentPresets.find((p) => String(p.id) === id);
+                    if (preset) {
+                      setBrewMethod(preset.brew_method);
+                      const snapshotParts = [
+                        preset.equipment_type,
+                        preset.accessories ? `Accs: ${preset.accessories}` : '',
+                        preset.details ? `Details: ${preset.details}` : '',
+                      ].filter(Boolean);
+                      setEquipment(snapshotParts.join(' | '));
+                    } else {
+                      setBrewMethod('');
+                      setEquipment('');
+                    }
+                  }}
+                  required={equipmentPresets.length > 0}
+                >
+                  <option value="">
+                    {equipmentPresets.length === 0
+                      ? 'No equipment saved — add one on Profile'
+                      : 'Select saved equipment setup'}
+                  </option>
                   {equipmentPresets.map((preset) => (
-                    <div
-                      key={preset.id}
-                      style={{
-                        backgroundColor: '#5ec3f6',
-                        color: '#111',
-                        padding: '12px',
-                        borderRadius: '6px',
+                    <option key={preset.id} value={preset.id}>
+                      {preset.brew_method}{preset.equipment_type ? ` — ${preset.equipment_type}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <div className="label-row">
+                  <label htmlFor="log-dose">Dose (g)</label>
+                  <button
+                    type="button"
+                    className="btn-small"
+                    onClick={() => setConverterMode('dose')}
+                    aria-haspopup="dialog"
+                  >
+                    Convert volume
+                    <span className="visually-hidden"> to dose in grams</span>
+                  </button>
+                </div>
+                <input
+                  id="log-dose"
+                  type="number"
+                  step="0.1"
+                  value={doseGrams}
+                  onChange={(e) => setDoseGrams(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <div className="label-row">
+                  <label htmlFor="log-yield">Yield (g)</label>
+                  <button
+                    type="button"
+                    className="btn-small"
+                    onClick={() => setConverterMode('yield')}
+                    aria-haspopup="dialog"
+                  >
+                    Convert volume
+                    <span className="visually-hidden"> to yield in grams</span>
+                  </button>
+                </div>
+                <input
+                  id="log-yield"
+                  type="number"
+                  step="0.1"
+                  value={yieldGrams}
+                  onChange={(e) => setYieldGrams(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="log-time">Time (s)</label>
+                <input
+                  id="log-time"
+                  type="number"
+                  value={brewTime}
+                  onChange={(e) => setBrewTime(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="log-grind">Grind Setting</label>
+                <input
+                  id="log-grind"
+                  type="text"
+                  value={grindSetting}
+                  onChange={(e) => setGrindSetting(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="log-temp">Water Temp (°{tempUnit})</label>
+                <input
+                  id="log-temp"
+                  type="number"
+                  step="0.1"
+                  value={waterTemp}
+                  onChange={(e) => setWaterTemp(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="log-rating">Rating (1-5)</label>
+                <input
+                  id="log-rating"
+                  type="number"
+                  min="1"
+                  max="5"
+                  value={rating}
+                  onChange={(e) => setRating(e.target.value)}
+                />
+              </div>
+              <div className="field span-all">
+                <label htmlFor="log-equipment">Equipment / Prep</label>
+                <input
+                  id="log-equipment"
+                  type="text"
+                  placeholder="e.g. HiBrew H10A, 22g basket, puck screen"
+                  value={equipment}
+                  onChange={(e) => setEquipment(e.target.value)}
+                />
+              </div>
+              <div className="field span-all">
+                <label htmlFor="log-notes">Tasting / Dial-in Notes</label>
+                <AutoTextarea
+                  id="log-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+              <div className="checkbox-field span-all">
+                <input
+                  id="log-public"
+                  type="checkbox"
+                  checked={isPublic}
+                  onChange={(e) => setIsPublic(e.target.checked)}
+                />
+                <label htmlFor="log-public">Share on Discover feed</label>
+              </div>
+              <div className="span-all button-row">
+                <button type="submit">{editingLogId ? 'Update Brew Log' : 'Save Brew Log'}</button>
+                {editingLogId && (
+                  <button type="button" onClick={resetLogForm}>
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <h3>My Brew Logs ({logs.length})</h3>
+            <ul className="card-list">
+              {logs.map((log) => (
+                <li key={log.id}>
+                  <span className="log-title">
+                    {log.coffee_roaster} - {log.coffee_name}
+                  </span>{' '}
+                  <span className="log-meta">{renderLogSummary(log)}</span>
+                  <div className="log-actions">
+                    <button
+                      type="button"
+                      onClick={() => handleDiagnoseLog(log.id)}
+                      disabled={diagnosingId === log.id}
+                    >
+                      {diagnosingId === log.id ? 'Diagnosing...' : 'Diagnose Brew'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLogId(log.id);
+                        setSelectedCoffeeId(log.coffee);
+                        setSelectedPresetId(log.equipment_preset ? String(log.equipment_preset) : '');
+                        setBrewMethod(log.brew_method || '');
+                        setDoseGrams(log.dose_grams ?? '');
+                        setYieldGrams(log.yield_grams ?? '');
+                        setBrewTime(log.brew_time_seconds ?? '');
+                        setGrindSetting(log.grind_setting || '');
+                        setWaterTemp(
+                          log.water_temp_c !== null && log.water_temp_c !== undefined
+                            ? tempUnit === 'F'
+                              ? ((Number(log.water_temp_c) * 9) / 5 + 32).toFixed(1)
+                              : String(log.water_temp_c)
+                            : ''
+                        );
+                        setRating(log.rating ?? '');
+                        setNotes(log.notes || '');
+                        setIsPublic(Boolean(log.is_public));
+                        setEquipment(log.equipment || '');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
                     >
-                      <div><strong>(Brew Method) {preset.brew_method}:</strong></div>
-                      {preset.equipment_type && (
-                        <div><strong>(Equip Type):</strong> {preset.equipment_type}</div>
-                      )}
-                      {preset.accessories && (
-                        <div><strong>Accs:</strong> {preset.accessories}</div>
-                      )}
-                      {preset.details && (
-                        <div><strong>Details:</strong> {preset.details}</div>
-                      )}
+                      Edit
+                    </button>
+                    <button type="button" className="btn-danger" onClick={() => handleDeleteLog(log.id)}>
+                      Delete
+                    </button>
+                  </div>
+                  {log.ai_diagnosis && (
+                    <p className="diagnosis">
+                      <span className="diagnosis-label">Barista Diagnosis:</span> {log.ai_diagnosis}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* placeholder don't forget to come back and edit this!!! */}
+        {activeTab === 'discover' && (
+          <section aria-labelledby="discover-heading">
+            <h2 id="discover-heading">Community Discovery Feed</h2>
+            {discoverLogs.length === 0 ? (
+              <p>No public brews yet. Check "Share on Discover feed" when logging a brew!</p>
+            ) : (
+              <ul className="card-list">
+                {discoverLogs.map((log) => (
+                  <li key={log.id}>
+                    <span className="log-title">
+                      @{log.username} - {log.coffee_roaster} — {log.coffee_name}
+                    </span>{' '}
+                    <span className="log-meta">{renderLogSummary(log)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'myprofile' && (
+          <section aria-labelledby="profile-heading">
+            <h2 id="profile-heading">My Profile</h2>
+            {/* Compact Account Info bar so users can update their own login credentials (username, email, password) */}
+            <section className="account-bar" aria-label="Account info">
+              {isEditingAccount ? (
+                <form onSubmit={handleUpdateAccount} className="account-form">
+                  <div className="field">
+                    <label htmlFor="account-username">Username</label>
+                    <input
+                      id="account-username"
+                      type="text"
+                      autoComplete="username"
+                      value={accountUsername}
+                      onChange={(e) => setAccountUsername(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="account-email">Email</label>
+                    <input
+                      id="account-email"
+                      type="email"
+                      autoComplete="email"
+                      value={accountEmail}
+                      onChange={(e) => setAccountEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="account-password">New Password (optional)</label>
+                    <input
+                      id="account-password"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Leave blank to keep current password"
+                      value={accountPassword}
+                      onChange={(e) => setAccountPassword(e.target.value)}
+                    />
+                  </div>
+                  <div className="button-row">
+                    <button type="submit">Update Account</button>
+                    <button type="button" onClick={handleCancelAccountEdit}>Cancel</button>
+                  </div>
+                </form>
+              ) : (
+                <div className="account-summary">
+                  <p>Logged in as: <strong>{username || 'Current user'}</strong></p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountUsername(username);
+                      setAccountEmail(savedAccountEmail);
+                      setAccountPassword('');
+                      setIsEditingAccount(true);
+                    }}
+                  >
+                    Edit Account
+                  </button>
+                </div>
+              )}
+            </section>
+
+            <div className="profile-columns">
+              {/* Left column Saved equipment cards */}
+              <section aria-labelledby="equipment-heading">
+                <h3 id="equipment-heading">My Equipment ({equipmentPresets.length})</h3>
+                {equipmentPresets.length === 0 ? (
+                  <p>No equipment saved yet. Add your first setup on the right!</p>
+                ) : (
+                  <ul className="card-list">
+                    {equipmentPresets.map((preset) => (
+                      <li key={preset.id}>
+                        <div><strong>(Brew Method) {preset.brew_method}:</strong></div>
+                        {preset.equipment_type && (
+                          <div><strong>(Equip Type):</strong> {preset.equipment_type}</div>
+                        )}
+                        {preset.accessories && (
+                          <div><strong>Accs:</strong> {preset.accessories}</div>
+                        )}
+                        {preset.details && (
+                          <div><strong>Details:</strong> {preset.details}</div>
+                        )}
+                        <div className="log-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPresetId(preset.id);
+                              setPresetMethod(preset.brew_method);
+                              setPresetType(preset.equipment_type);
+                              setPresetAccessories(preset.accessories || '');
+                              setPresetDetails(preset.details || '');
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-danger"
+                            onClick={() => handleDeletePreset(preset.id)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Right column - Add Brew Equipment form */}
+              <section className="card preset-card" aria-labelledby="preset-heading">
+                <h3 id="preset-heading">
+                  {editingPresetId ? 'Edit Brew Equipment' : 'Add Brew Equipment'}
+                </h3>
+                <p className="hint">
+                  Save each brew method once. Your gear and calibration notes help the Barista Diagnosis give accurate, tailored advice.
+                </p>
+                <form onSubmit={handleAddPreset}>
+                  <div className="field">
+                    <label htmlFor="preset-method">Brew Method</label>
+                    <input
+                      id="preset-method"
+                      type="text"
+                      placeholder="Espresso, AeroPress, French Press, Moka Pot, Pour-Over, Drip, Open Pot, Instant"
+                      value={presetMethod}
+                      onChange={(e) => setPresetMethod(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="preset-type">Equipment Type</label>
+                    <input
+                      id="preset-type"
+                      type="text"
+                      aria-describedby="preset-type-hint"
+                      placeholder="HiBrew H10A - 58mm Portafilter, Breville Bambino - 54mm, Hario V60, 8oz mug (optional)"
+                      value={presetType}
+                      onChange={(e) => setPresetType(e.target.value)}
+                    />
+                    <small id="preset-type-hint" className="hint">
+                      Optional for universal methods (Moka Pot, Instant); recommended for Espresso & Pour-Over.
+                    </small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="preset-accessories">Brew Accessories</label>
+                    <textarea
+                      id="preset-accessories"
+                      placeholder="WDT, paper/mesh filter, basket size, flow control cap, puck screen..."
+                      value={presetAccessories}
+                      onChange={(e) => setPresetAccessories(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="preset-details">Additional Details for Brew</label>
+                    <textarea
+                      id="preset-details"
+                      placeholder="e.g. 10s pre-infusion for espresso, paper + steel filter for AeroPress..."
+                      value={presetDetails}
+                      onChange={(e) => setPresetDetails(e.target.value)}
+                      rows={3}
+                    />
+                  </div>
+                  <div className="button-row">
+                    <button type="submit">{editingPresetId ? 'Update Equipment' : 'Save Equipment'}</button>
+                    {editingPresetId && (
                       <button
                         type="button"
                         onClick={() => {
-                          setEditingPresetId(preset.id);
-                          setPresetMethod(preset.brew_method);
-                          setPresetType(preset.equipment_type);
-                          setPresetAccessories(preset.accessories || '');
-                          setPresetDetails(preset.details || '');
+                          setEditingPresetId(null);
+                          setPresetMethod('');
+                          setPresetType('');
+                          setPresetAccessories('');
+                          setPresetDetails('');
                         }}
-                        style={{ marginTop: '8px', marginRight: '8px' }}
                       >
-                        Edit
+                        Cancel
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePreset(preset.id)}
-                        style={{ marginTop: '8px' }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    )}
+                  </div>
+                </form>
+              </section>
             </div>
+          </section>
+        )}
+      </main>
 
-            {/* Right column - Add Brew Equipment form */}
-            <div
-              style={{
-                flex: '1 1 320px',
-                backgroundColor: '#f7d154',
-                color: '#111',
-                padding: '16px',
-                borderRadius: '12px',
-              }}
-            >
-              <h3 style={{ marginTop: 0, textAlign: 'center' }}>
-                {editingPresetId ? 'Edit Brew Equipment' : 'Add Brew Equipment'}
-                </h3>
-                <p style={{ fontSize: '0.85rem', marginTop: '-8px', marginBottom: '12px', textAlign: 'center' }}>
-                  Save each brew method once. Your gear and calibration notes help the Barista Diagnosis give accurate, tailored advice.
-                  </p>
-                  <form onSubmit={handleAddPreset} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <label>
-                  <strong>Brew Method:</strong>
-                  <input
-                    type="text"
-                    placeholder="Espresso, AeroPress, French Press, Moka Pot, Pour-Over, Drip, Open Pot, Instant"
-                    value={presetMethod}
-                    onChange={(e) => setPresetMethod(e.target.value)}
-                    required
-                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                  />
-                </label>
-                <label>
-                  <strong>Equipment Type:</strong>
-                  <input
-                    type="text"
-                    placeholder="HiBrew H10A - 58mm Portafilter, Breville Bambino - 54mm, Hario V60, 8oz mug (optional)"
-                    value={presetType}
-                    onChange={(e) => setPresetType(e.target.value)}
-                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                  />
-                  <small style={{ display: 'block', marginTop: '2px', opacity: 0.85 }}>
-                    Optional for universal methods (Moka Pot, Instant); recommended for Espresso & Pour-Over.
-                  </small>
-                </label>
-                <label>
-                  <strong>Brew Accessories:</strong>
-                  <textarea
-                    placeholder="WDT, paper/mesh filter, basket size, flow control cap, puck screen..."
-                    value={presetAccessories}
-                    onChange={(e) => setPresetAccessories(e.target.value)}
-                    rows={2}
-                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                  />
-                </label>
-                <label>
-                  <strong>Additional Details for Brew:</strong>
-                  <textarea
-                    placeholder="e.g. 10s pre-infusion for espresso, paper + steel filter for AeroPress..."
-                    value={presetDetails}
-                    onChange={(e) => setPresetDetails(e.target.value)}
-                    rows={3}
-                    style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
-                  />
-                </label>
-                <button type="submit">{editingPresetId ? 'Update Equipment' : 'Save Equipment'}</button>
-                {editingPresetId && (
-                  <button
-                  type="button"
-                  onClick={() => {
-                    setEditingPresetId(null);
-                    setPresetMethod('');
-                    setPresetType('');
-                    setPresetAccessories('');
-                    setPresetDetails('');
-                  }}
-                  >
-                    Cancel
-                    </button>
-                  )}
-              </form>
-            </div>
-          </div>
-        </section>
+      {converterMode && (
+        <UnitConverterModal
+          mode={converterMode}
+          onClose={() => setConverterMode(null)}
+          onApply={(grams) => (converterMode === 'dose' ? setDoseGrams(grams) : setYieldGrams(grams))}
+        />
       )}
-      </div>
+    </>
   );
 }
 
