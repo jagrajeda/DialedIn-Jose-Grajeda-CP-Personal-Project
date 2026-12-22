@@ -497,18 +497,84 @@ function App() {
     </picture>
   );
 
-  // Shared one-line summary used by both My Brew Logs and the Discover feed
-  const renderLogSummary = (log) => (
-    <>
-      ({log.brew_method}) | {log.dose_grams}g in / {log.yield_grams}g out
-      {log.brew_time_seconds ? ` in ${log.brew_time_seconds}s` : ''}
-      {log.grind_setting ? ` | Grind: ${log.grind_setting}` : ''}
-      {log.water_temp_c ? ` | Temp: ${formatTemp(log.water_temp_c)}` : ''}
-      {log.rating ? ` | Rating: ${log.rating}/5` : ''}
-      {log.notes ? ` | Notes: ${log.notes}` : ''}
-      {log.equipment ? ` | Gear: ${log.equipment}` : ''}
-    </>
-  );
+  // Saved equipment is a snapshot like "HiBrew H10A | Accs: WDT, | Details: 10s pre-infusion" (or free text);
+  // split it back into Gear / Accessories / Details lines and drop trailing commas
+  const parseEquipment = (text) => {
+    const clean = (v) => v.trim().replace(/[,;\s]+$/, '');
+    const out = { gear: [], accessories: '', details: '' };
+    (text || '').split('|').forEach((part) => {
+      const p = part.trim();
+      if (/^accs:/i.test(p)) out.accessories = clean(p.replace(/^accs:/i, ''));
+      else if (/^details:/i.test(p)) out.details = clean(p.replace(/^details:/i, ''));
+      else if (p) out.gear.push(clean(p));
+    });
+    return { ...out, gear: out.gear.join(' | ') };
+  };
+
+  // Shared card body used by both My Brew Logs and the Discover feed
+  const renderLogBody = (log, showUser = false) => {
+    const stats = [
+      ['Dose', log.dose_grams ? `${log.dose_grams}g in` : ''],
+      ['Yield', log.yield_grams ? `${log.yield_grams}g out` : ''],
+      ['Time', log.brew_time_seconds ? `${log.brew_time_seconds}s` : ''],
+      ['Temp', log.water_temp_c ? formatTemp(log.water_temp_c) : ''],
+      ['Grind', log.grind_setting || ''],
+    ].filter(([, value]) => value);
+    const gear = parseEquipment(log.equipment);
+    const gearLines = [
+      ['Gear', gear.gear],
+      ['Accessories', gear.accessories],
+      ['Details', gear.details],
+    ].filter(([, value]) => value);
+
+    return (
+      <>
+        <div className="log-header">
+          <div className="log-heading">
+            <span className="log-title">
+              {showUser && <span className="log-user">@{log.username} · </span>}
+              {log.coffee_roaster} — {log.coffee_name}
+            </span>
+            {log.brew_method && <span className="pill">{log.brew_method}</span>}
+          </div>
+          {log.rating ? (
+            <span className="pill pill-rating">
+              <span className="visually-hidden">Rating: </span>
+              {log.rating}/5
+            </span>
+          ) : null}
+        </div>
+
+        {stats.length > 0 && (
+          <dl className="log-stats">
+            {stats.map(([label, value]) => (
+              <div className="stat" key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        {log.notes && (
+          <div className="log-notes">
+            <span className="log-notes-label">Notes:</span>
+            <p>{log.notes}</p>
+          </div>
+        )}
+
+        {gearLines.length > 0 && (
+          <div className="log-gear">
+            {gearLines.map(([label, value]) => (
+              <p key={label}>
+                {label}: {value}
+              </p>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  };
 
   // If I'm not logged in yet, show the branded login/register card
   if (!token) {
@@ -906,10 +972,7 @@ function App() {
             <ul className="card-list">
               {logs.map((log) => (
                 <li key={log.id}>
-                  <span className="log-title">
-                    {log.coffee_roaster} - {log.coffee_name}
-                  </span>{' '}
-                  <span className="log-meta">{renderLogSummary(log)}</span>
+                  {renderLogBody(log)}
                   <div className="log-actions">
                     <button
                       type="button"
@@ -970,10 +1033,7 @@ function App() {
               <ul className="card-list">
                 {discoverLogs.map((log) => (
                   <li key={log.id}>
-                    <span className="log-title">
-                      @{log.username} - {log.coffee_roaster} — {log.coffee_name}
-                    </span>{' '}
-                    <span className="log-meta">{renderLogSummary(log)}</span>
+                    {renderLogBody(log, true)}
                   </li>
                 ))}
               </ul>

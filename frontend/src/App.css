@@ -514,3 +514,105 @@ textarea {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* ---------- Brew log cards ---------- */
+.log-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.log-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.log-title {
+  overflow-wrap: anywhere;
+}
+
+.log-user {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--border-input);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.pill-rating {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.log-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.stat {
+  min-width: 0;
+  padding: 4px 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.stat dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.stat dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.log-notes {
+  margin-top: 12px;
+}
+
+.log-notes-label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.log-notes p {
+  margin: 2px 0 0;
+  color: var(--text-primary);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-gear {
+  margin-top: 10px;
+  text-align: left;
+}
+
+.log-gear p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}

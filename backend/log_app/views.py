@@ -82,6 +82,10 @@ class BrewLogDetailView(APIView):
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    def patch(self, request, pk):
+        # The React edit form sends PATCH; put() above is already a partial update, so reuse it
+        return self.put(request, pk)
+
     def delete(self, request, pk):
         log = self.get_object(pk, request.user)
         if not log:
