@@ -402,11 +402,6 @@ textarea {
   }
 }
 
-@media (max-width: 600px) {
-  .app-nav .wordmark {
-    flex: 1 0 100%;
-  }
-}
 
 /* ---------- Label row with small inline trigger ---------- */
 .label-row {
@@ -615,4 +610,51 @@ textarea {
   font-size: 0.875rem;
   font-style: italic;
   overflow-wrap: anywhere;
+}
+
+/* ---------- Mobile header: row 1 = wordmark + Units/Logout, row 2 = nav tabs ---------- */
+@media (max-width: 640px) {
+  .app-nav {
+    padding: 6px 12px;
+    gap: 6px 8px;
+  }
+
+  .app-nav .wordmark {
+    height: 30px;
+    flex: 0 0 auto;
+    margin-right: 0;
+  }
+
+  /* Units + Logout stay on row 1, pushed right next to the wordmark */
+  .app-nav > button {
+    order: 2;
+    min-height: 32px;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+  }
+
+  .app-nav > button:first-of-type {
+    margin-left: auto;
+  }
+
+  /* Tabs drop to their own full-width row; scroll sideways on very narrow phones */
+  .nav-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    padding: 3px;
+    overflow-x: auto;
+  }
+
+  .nav-tabs li {
+    flex: 0 0 auto;
+  }
+
+  .nav-tabs button {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
 }
