@@ -19,7 +19,14 @@
 .wordmark {
   display: block;
   height: 40px;
-  width: auto;
+  width: fit-content;
+  max-width: 100%;
+  background: transparent;
+}
+
+.app-nav picture {
+  display: block;
+  flex: none;
 }
 
 /* ---------- Buttons ---------- */
@@ -232,8 +239,13 @@ textarea {
 }
 
 /* ---------- Authenticated shell ---------- */
+/* Header stays pinned while content scrolls. Its background matches the wordmark SVG's own
+   backdrop (--bg-primary), so the logo sits flush with no visible box. */
 .app-header {
-  background: var(--bg-surface);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--bg-primary);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -620,21 +632,17 @@ textarea {
   }
 
   .app-nav .wordmark {
-    height: 30px;
+    height: 40px;
     flex: 0 0 auto;
     margin-right: 0;
   }
 
-  /* Units + Logout stay on row 1, pushed right next to the wordmark */
+  /* Units + Logout stay on row 1, grouped right beside the wordmark (no wide gap) */
   .app-nav > button {
     order: 2;
     min-height: 32px;
     padding: 2px 10px;
     font-size: 0.8rem;
-  }
-
-  .app-nav > button:first-of-type {
-    margin-left: auto;
   }
 
   /* Tabs drop to their own full-width row; scroll sideways on very narrow phones */
