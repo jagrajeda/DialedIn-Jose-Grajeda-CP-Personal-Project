@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./**)",
+      "Bash(docker compose *)",
+      "Bash(npm run build)",
+      "Bash(npm run lint)",
+      "Bash(python manage.py check)",
+      "Bash(python3 manage.py check)",
+      "Bash(venv/bin/python manage.py check)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./.env.prod)",
+      "Read(./**/.env)",
+      "Read(./**/*.pem)",
+      "Bash(cat .env)",
+      "Bash(cat ./.env)"
+    ]
+  }
+}
