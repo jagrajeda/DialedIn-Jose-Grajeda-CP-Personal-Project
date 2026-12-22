@@ -57,11 +57,11 @@ export default function WeatherBanner({ tempUnit = "F" }) {
   }, []);
 
   if (error) {
-    return <p>{error}</p>;
+    return <p className="weather-banner">{error}</p>;
   }
 
   if (!weather) {
-    return <p>Checking local brew-day weather...</p>;
+    return <p className="weather-banner">Checking local brew-day weather...</p>;
   }
 
   const displayTemp =
@@ -70,7 +70,7 @@ export default function WeatherBanner({ tempUnit = "F" }) {
       : `${Math.round(weather.tempC)}°C`;
 
   return (
-    <div style={{ border: "1px solid #555", padding: "8px 12px", margin: "12px 0" }}>
+    <div className="weather-banner">
       <strong>Open-Meteo:</strong> {displayTemp} · {weather.humidity}% Humidity —{" "}
       {getHumidityTip(weather.humidity)}
       {weather.usingFallback ? " (default location)" : ""}
